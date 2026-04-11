@@ -1,6 +1,6 @@
 ﻿/*
 # ======================= #
-#   by AmeliePick. 2022   #
+#   by AmeliePick. 2026   #
 #  github.com/AmeliePick  #
 # ======================= #
 */
@@ -13,7 +13,7 @@ namespace TheLongDarkAutoBackup
         static void Main(string[] args)
         {
             Saver saver = new Saver();
-            saver.Main();
+            saver.Start();
         }
     }
 }
