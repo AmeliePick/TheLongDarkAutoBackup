@@ -1,19 +1,20 @@
-﻿/*
-# ======================= #
-#   by AmeliePick. 2026   #
-#  github.com/AmeliePick  #
-# ======================= #
+/*
+# ============================ #
+#      by AmeliePick. 2022     #
+#     github.com/AmeliePick    #
+#      updated by Maxwell      #
+#  github.com/MaxwellTheSecond #
+# ============================ #
 */
-
 
 namespace TheLongDarkAutoBackup
 {
-    class Program
+    public class Program
     {
-        static void Main(string[] args)
+        public static async Task Main(string[] args)
         {
             Saver saver = new Saver();
-            saver.Start();
+            await saver.Start();
         }
     }
 }

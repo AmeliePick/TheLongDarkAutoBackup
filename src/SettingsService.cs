@@ -30,17 +30,13 @@ namespace TheLongDarkAutoBackup
 
         private static Settings CreateNewSettingsFile()
         {
-            var isEpicGamesOfficialGame = AskBool("Is it an Epic Game Shit Store official game? (y/n): ");
-            var gamePath = AskRequired(@"Game executable path (ex. C:\Program Files (x86)\Steam\steamapps\common\TheLongDark\tld.exe): ");
-            var backupPath = AskWithDefault("Backups folder path: ", "Backups");
+            var backupPath = AskWithDefault("Backups folder path", "Backups");
             var backupsAmount = AskIntWithDefault("How many backup files do you want before they are deleted?", 5);
-            var autoBackupTimer = AskIntWithDefault("How often do you want the backup to be made (minutes): ", 5);
+            var autoBackupTimer = AskIntWithDefault("How often do you want the backup to be made (minutes)", 5);
 
             Settings settings = new Settings
             {
-                IsEPGSOfficialGame = isEpicGamesOfficialGame,
-                GamePath = gamePath,
-                AutoBackupTimer = autoBackupTimer,
+                AutoBackupMinutes = autoBackupTimer,
                 BackupsPath = backupPath,
                 BackupsAmount = backupsAmount,
             };
@@ -51,37 +47,6 @@ namespace TheLongDarkAutoBackup
             }));
 
             return settings;
-        }
-
-        private static bool AskBool(string message)
-        {
-            while (true)
-            {
-                Console.Write(message);
-                string input = (Console.ReadLine() ?? "").Trim().ToLower();
-
-                if (input == "y")
-                    return true;
-
-                if (input == "n")
-                    return false;
-
-                Console.WriteLine("Please enter y or n.");
-            }
-        }
-
-        private static string AskRequired(string message)
-        {
-            while (true)
-            {
-                Console.Write(message);
-                string input = (Console.ReadLine() ?? "").Trim();
-
-                if (!string.IsNullOrWhiteSpace(input))
-                    return input;
-
-                Console.WriteLine("This value is required.");
-            }
         }
 
         private static string AskWithDefault(string message, string defaultValue)
