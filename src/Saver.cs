@@ -1,247 +1,226 @@
-﻿using System;
-using System.IO;
 using System.Diagnostics;
-using TheLongDarkAutoBackup.Utils;
+using System.Globalization;
+using TheLongDarkAutoBackup.Models;
 
 namespace TheLongDarkAutoBackup
 {
-    class Saver
+    public class Saver
     {
-        private string _backupFolder;
-        private IniParser _iniParser;
+        private const string BackupFormat = "yyyyMMdd_HHmmss";
+
+        private readonly Settings _settings;
+        private Process? _gameProcess;
 
         public Saver()
         {
-            this._iniParser = new IniParser("Settings.ini");
+            _settings = SettingsService.GetSettingsFile();
 
-            string backupPath = _iniParser.GetValue("Settings", "BackupsPath");
-            if (!Directory.Exists(backupPath))
-                Directory.CreateDirectory(backupPath);
+            if (!Directory.Exists(_settings.BackupsPath))
+                Directory.CreateDirectory(_settings.BackupsPath);
         }
 
-        private void FileCopy(string pathToSourceFile, string pathToDestinationFile)
+        public async Task Start()
         {
-            FileStream fileStream = File.Open(pathToDestinationFile, FileMode.Create);
-
-            byte[] array = File.ReadAllBytes(pathToSourceFile);
-            fileStream.Write(array, 0, array.Length);
-            fileStream.Close();
-        }
-
-        private string GetBackupFilePathBy(string sourceFilePath)
-        {
-            string backupFileName = "";
-            for (int i = sourceFilePath.Length - 1; ; --i)
+            while (true)
             {
-                backupFileName += sourceFilePath[i];
+                Console.WriteLine("Waiting for the game to start...");
 
-                if (i - 1 >= 0 && sourceFilePath[i - 1] == '\\')
-                    break;
-            }
-
-            char[] charArray = backupFileName.ToCharArray();
-            Array.Reverse(charArray);
-            backupFileName = _backupFolder + @"/" + new string(charArray);
-
-            return backupFileName;
-        }
-
-        private void UpdateBackup()
-        {
-
-            Console.ForegroundColor = ConsoleColor.White;
-            Console.WriteLine('\n' + DateTime.Now.ToString(), Console.ForegroundColor);
-
-            _backupFolder = _iniParser.GetValue("Settings", "BackupsPath");
-            bool backupFileNames = Convert.ToBoolean(Directory.GetFiles(_backupFolder).Length);
-            string[] savesFiles = Directory.GetFiles(@"C:\Users\" + Environment.UserName + @"\AppData\Local\Hinterland\TheLongDark");
-            foreach (string fileName in savesFiles)
-            {
-
-                // Make a backup file name/path.
-                string backupFileName = GetBackupFilePathBy(fileName);
-
-
-
-
-                // Do backup when there is no backup files.
-                if (backupFileNames == false && savesFiles.Length > 0)
+                while (true)
                 {
-                    foreach (string copyingFile in savesFiles)
+                    try
                     {
-                        FileCopy(copyingFile, GetBackupFilePathBy(copyingFile));
+                        _gameProcess = Process.GetProcessesByName("tld")[0];
+                        break;
                     }
-
-
-                    Console.ForegroundColor = ConsoleColor.Green;
-                    Console.WriteLine("DONE: Files has been copied", Console.ForegroundColor);
-
-                    backupFileNames = true;
-                    break;
-                }
-                else // Do backup file if there is a new save file.
-                {
-                    FileInfo file = new FileInfo(fileName);
-                    FileInfo backupFile = new FileInfo(backupFileName);
-
-                    if (!backupFile.Exists)
+                    catch
                     {
-                        FileCopy(fileName, backupFileName);
-
-                        Console.WriteLine("DONE: " + backupFileName + " has been added to backup folder", Console.ForegroundColor);
-                    }
-                    else if (file.LastWriteTime.CompareTo(backupFile.LastWriteTime) > 0) // If the save file is newer than the backup.
-                    {
-                        FileCopy(fileName, backupFileName);
-
-                        Console.WriteLine("DONE: " + backupFileName + " has been updated", Console.ForegroundColor);
-                    }
-                    else
-                    {
-                        Console.ForegroundColor = ConsoleColor.Green;
-                        Console.WriteLine("DONE: No changes found for " + backupFileName, Console.ForegroundColor);
+                        await Task.Delay(2000);
                     }
                 }
+
+                PeriodicTimer? timer = null;
+
+                Console.ForegroundColor = ConsoleColor.Green;
+                Console.WriteLine($"Auto backup was hooked to the game, save files will be backed up every {_settings.AutoBackupMinutes} minute(s).");
+                Console.ResetColor();
+
+                timer = new PeriodicTimer(TimeSpan.FromMinutes(_settings.AutoBackupMinutes));
+
+                _gameProcess.EnableRaisingEvents = true;
+                _gameProcess.Exited += (sender, e) =>
+                {
+                    Backup();
+                    _gameProcess = null;
+                    timer.Dispose();
+
+                    Console.ForegroundColor = ConsoleColor.Yellow;
+                    Console.WriteLine("Game was exited.");
+                    Console.ResetColor();
+                };
+
+                while (await timer.WaitForNextTickAsync())
+                    Backup();
+
+                await Task.Delay(1000);
             }
         }
 
-        private bool IsEPGSGame()
+        private void Backup()
         {
-            bool returnValue = false;
-            string IsEPGS = _iniParser.GetValue("Settings", "IsEPGSOfficialGame");
-            while(true)
+            string[]? saveFilePaths = null;
+            try
+            {
+                string userProfilePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                saveFilePaths = Directory.GetFiles(userProfilePath + @"\AppData\Local\Hinterland\TheLongDark\Survival");
+            }
+            catch
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine("Could not find saves at " + Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + @"\AppData\Local\Hinterland\TheLongDark\Survival");
+                Console.ResetColor();
+                Console.WriteLine("Trying another path...");
+            }
+
+            if (saveFilePaths == null)
             {
                 try
                 {
-                    returnValue = bool.Parse(IsEPGS);
-                    break;
+                    string userNamePath = @"C:\Users\" + Environment.UserName + @"\AppData\Local\Hinterland\TheLongDark\Survival";
+                    saveFilePaths = Directory.GetFiles(userNamePath);
                 }
                 catch
                 {
-                    try
-                    {
-                        returnValue = Convert.ToBoolean(int.Parse(IsEPGS));
-                        break;
-                    }
-                    catch
-                    {
-                        Console.WriteLine("Is game from EpicGamesShitStore? Type [true/false/1/0]");
-                        IsEPGS = Console.ReadLine();
-                        continue;
-                    }
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine("Could not find saves at " + @"C:\Users\" + Environment.UserName + @"\AppData\Local\Hinterland\TheLongDark\Survival");
+                    Console.WriteLine("Create a survival save file and try again.");
+                    Console.ResetColor();
+
+                    Environment.Exit(1);
+                    return;
                 }
             }
 
-            _iniParser.SetValue("Settings", "IsEPGSOfficialGame", IsEPGS);
+            saveFilePaths = Array.FindAll(saveFilePaths, p => Path.GetFileName(p).StartsWith("sandbox", StringComparison.Ordinal));
 
-            return returnValue;
+            if (saveFilePaths.Length == 0)
+            {
+                Console.WriteLine($"[{DateTime.Now.ToString("u")}] No survival save files found; nothing to back up.");
+                return;
+            }
+
+            bool anyBackedUp = false;
+
+            foreach (string saveFilePath in saveFilePaths)
+            {
+                string fileName = Path.GetFileName(saveFilePath);
+
+                string saveRoot = _settings.BackupsPath + @"\" + fileName;
+                string? newestBackupPath = GetNewestBackupPath(saveRoot);
+
+                if (newestBackupPath != null && SaveMatchesBackup(saveFilePath, newestBackupPath, fileName))
+                    continue;
+
+                string stamp = DateTime.UtcNow.ToString(BackupFormat, CultureInfo.InvariantCulture);
+
+                string destinationPath = saveRoot + @"\" + stamp;
+                Directory.CreateDirectory(destinationPath);
+
+                string destinationFilePath = destinationPath + @"\" + fileName;
+
+                CopyFile(saveFilePath, destinationFilePath);
+                PruneBackups(saveRoot);
+
+                Console.WriteLine($"[{DateTime.Now.ToString("u")}] Backup: " + destinationFilePath);
+                anyBackedUp = true;
+            }
+
+            if (!anyBackedUp)
+                Console.WriteLine($"[{DateTime.Now.ToString("u")}] No save changes; skipped backup.");
         }
 
-
-        public void Main()
+        private static bool SaveMatchesBackup(string saveFilePath, string newestBackupPath, string fileName)
         {
-            Process gameProcess = new Process();
-            ConsoleColor bgColor = Console.BackgroundColor;
+            string backupFilePath = newestBackupPath + @"\" + fileName;
 
+            if (!File.Exists(backupFilePath))
+                return false;
 
-            if (IsEPGSGame())
+            var source = new FileInfo(saveFilePath);
+            var backup = new FileInfo(backupFilePath);
+            return source.Length == backup.Length && source.LastWriteTimeUtc == backup.LastWriteTimeUtc;
+        }
+
+        private void PruneBackups(string saveRoot)
+        {
+            int max = Math.Max(1, _settings.BackupsAmount);
+
+            var paths = GetPathsWithTimestamps(saveRoot);
+
+            paths.Sort((a, b) => a.Utc.CompareTo(b.Utc));
+
+            while (paths.Count > max)
             {
-                _iniParser.SetValue("Settings", "GamePath", Directory.GetCurrentDirectory() + @"\The Long Dark.url");
-
-                Process.Start(new ProcessStartInfo(Directory.GetCurrentDirectory() + @"\The Long Dark.url"));
-                while (true)
+                string oldest = paths[0].Path;
+                try
                 {
-                    try
-                    {
-                        gameProcess = Process.GetProcessesByName("tld")[0];
-                        break;
-                    }
-                    catch
-                    {
-                        System.Threading.Thread.Sleep(2000);
-                    }
+                    Directory.Delete(oldest, true);
                 }
-            }     
-            else if (!IsEPGSGame() && _iniParser.GetValue("Settings", "GamePath").Length <= 3)
-            {
-                Console.WriteLine("Specify the path to the game: ");
-                string gamePath = Console.ReadLine();
-
-                while (true)
+                catch
                 {
-                    try
-                    {
-                        _iniParser.SetValue("Settings", "GamePath", gamePath);
-
-                        Process.Start(new ProcessStartInfo(_iniParser.GetValue("Settings", "GamePath")));
-                        while (true)
-                        {
-                            try
-                            {
-                                gameProcess = Process.GetProcessesByName("tld")[0];
-                                break;
-                            }
-                            catch
-                            {
-                                System.Threading.Thread.Sleep(2000);
-                            }
-                        }
-
-                        break;
-                    }
-                    catch
-                    {
-                        Console.WriteLine("Wrong path to the game, try again: ");
-                        gamePath = Console.ReadLine();
-                    }
-                } 
-            }
-            else
-            {
-                Process.Start(new ProcessStartInfo(_iniParser.GetValue("Settings", "GamePath")));
-
-                while(true)
-                {
-                    try
-                    {
-                        gameProcess = Process.GetProcessesByName("tld")[0];
-                        break;
-                    }
-                    catch
-                    {
-                        System.Threading.Thread.Sleep(2000);
-                    }
-                } 
-            }
-
-
-            int AutoBackupTimer = 0;
-            if (int.TryParse(_iniParser.GetValue("Settings", "AutoBackupTimer"), out AutoBackupTimer) == false)
-            {
-                Console.BackgroundColor = ConsoleColor.Red;
-                Console.WriteLine("\n[!]Incorrect value of AutoBackupTimer parameter[!]", Console.ForegroundColor);
-
-                Console.BackgroundColor = bgColor;
-                Console.ForegroundColor = ConsoleColor.Yellow;
-                Console.WriteLine("[!]The game is working without auto backups. Fix the value and restart it.[!]", Console.ForegroundColor);
-            }
-
-            gameProcess.Exited += (object sender, EventArgs e) =>
-            {
-                UpdateBackup();
-            };
-
-
-            while (!gameProcess.HasExited)
-            {
-                UpdateBackup();
-
-                int wakeUpTime = (DateTime.Now.Minute + AutoBackupTimer) % 60;
-                while (DateTime.Now.Minute < wakeUpTime && !gameProcess.HasExited)
-                {
-                    System.Threading.Thread.Sleep(1000);
                 }
+
+                paths.RemoveAt(0);
             }
+        }
+
+        private static bool TryParseBackupDirectoryName(string name, out DateTime utc)
+        {
+            return DateTime.TryParseExact(
+                name,
+                BackupFormat,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out utc);
+        }
+
+        private static string? GetNewestBackupPath(string saveRoot)
+        {
+            var paths = GetPathsWithTimestamps(saveRoot);
+
+            if (paths.Count == 0)
+                return null;
+
+            return paths.OrderByDescending(d => d.Utc).ThenByDescending(d => d.Path, StringComparer.Ordinal).First().Path;
+        }
+
+        private static void CopyFile(string sourceFilePath, string destinationFilePath)
+        {
+            DateTime sourceWriteUtc = File.GetLastWriteTimeUtc(sourceFilePath);
+
+            using (FileStream fileStream = File.Open(destinationFilePath, FileMode.Create))
+            {
+                byte[] array = File.ReadAllBytes(sourceFilePath);
+                fileStream.Write(array, 0, array.Length);
+            }
+
+            File.SetLastWriteTimeUtc(destinationFilePath, sourceWriteUtc);
+        }
+
+        private static List<(string Path, DateTime Utc)> GetPathsWithTimestamps(string saveRoot)
+        {
+            var list = new List<(string Path, DateTime Utc)>();
+
+            if (!Directory.Exists(saveRoot))
+                return list;
+
+            foreach (string dir in Directory.GetDirectories(saveRoot))
+            {
+                string name = Path.GetFileName(dir);
+                if (TryParseBackupDirectoryName(name, out DateTime utc))
+                    list.Add((dir, utc));
+            }
+
+            return list;
         }
     }
 }

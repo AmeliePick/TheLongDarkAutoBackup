@@ -1,5 +1,8 @@
 # .gitignore for TheLongDarkAutoBackup project
 
+bin/
+obj/
+*.csproj
 
 .vs/
 .vscode/
